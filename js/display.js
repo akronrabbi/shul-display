@@ -509,16 +509,31 @@ async function heartbeat() {
   }
 }
 
-// A television can run for weeks. A quiet reload once a night, around 3 AM in
-// Akron, clears anything that built up. The service worker keeps a copy, so
-// this is safe even if the network is down at that moment.
+let refreshBusy = false;
+async function refreshInPlace() {
+  if (refreshBusy) return;
+  refreshBusy = true;
+  try {
+    loadedKey = '';
+    currentKey = '';
+    await load();
+    if (!currentKey) await paint();
+  } catch (error) {
+    console.warn('Display refresh failed', error);
+  } finally {
+    refreshBusy = false;
+  }
+}
+
+let lastNightlyRefreshAt = startedAt.getTime();
 function nightlyRefresh() {
   if (params.get('noreload') === '1') return;
   if (quietNow().active) return;
-  const uptime = Date.now() - startedAt.getTime();
+  const uptime = Date.now() - lastNightlyRefreshAt;
   const akron = zoneParts(new Date());
   if (akron.hour === 3 && akron.minute < 15 && uptime > 2 * 60 * 60 * 1000) {
-    location.reload();
+    lastNightlyRefreshAt = Date.now();
+    refreshInPlace();
   }
 }
 
@@ -573,7 +588,8 @@ async function checkWatch() {
       noteRefresh(refresh);
     } else if (refresh !== notedRefresh()) {
       noteRefresh(refresh);
-      location.reload();
+      await refreshInPlace();
+      delay = editingFresh(watch.editing_at) ? FAST_MS : IDLE_MS;
       return;
     }
     const fast = editingFresh(watch.editing_at);
