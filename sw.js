@@ -1,4 +1,4 @@
-const CACHE = 'shul-display-v12';
+const CACHE = 'shul-display-v13';
 const MEDIA_HOST = 'br-winter-morning-beywmp3z.storage.c-9.us-east-2.aws.neon.tech';
 const FILES = [
   './',
@@ -23,6 +23,7 @@ const FILES = [
   './js/drive.js',
   './js/display.js',
   './js/editor.js',
+  './js/editor-checkins.js',
   './js/templates.js',
   './js/gphotos.js',
   './js/albums.js',

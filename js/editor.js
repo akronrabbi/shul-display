@@ -7,7 +7,7 @@ import { createStorage, collectAssetIds } from './storage.js';
 import { classifyImageList, PHOTOS_HELP } from './images.js';
 import { explainDriveError, listDriveFolderImages } from './drive.js';
 import { inDateRange, isCurrentEvent } from './events.js';
-import { readTvStatus } from './cloud.js';
+import { createEditorCheckIns } from './editor-checkins.js';
 import { cleanAlbumLink } from './albums.js';
 import { richFor, richToText, sanitizeRich, textToRich } from './richtext.js';
 import { TEMPLATES, applyTemplate } from './templates.js';
@@ -43,6 +43,10 @@ const mounts = new Map();
 // Pieces picked together with Shift-click (or "Select several" on a phone).
 const multi = new Set();
 let tvStatus = { ok: false, rows: [] };
+const checkIns = createEditorCheckIns(storage, calendar, (status) => {
+  tvStatus = status;
+  paintTvStatus();
+});
 
 function setStatus(text, state = '') {
   status.textContent = text;
@@ -3102,20 +3106,6 @@ function paintTvStatus() {
   pill.title = row.info?.screen ? `Showing: ${row.info.screen}` : '';
 }
 
-async function refreshTvStatus() {
-  try {
-    const auth = await storage.withToken();
-    if (!auth.ok) {
-      tvStatus = { ok: false, rows: [] };
-    } else {
-      tvStatus = await readTvStatus(auth.token);
-    }
-  } catch {
-    tvStatus = { ok: false, rows: [] };
-  }
-  paintTvStatus();
-}
-
 // When the full-screen message or picture is on, the TV shows only that, so
 // changes to the screens cannot be seen there. Say so plainly, with a way out.
 function coverState(board = tv()) {
@@ -3672,7 +3662,7 @@ function wireAuth() {
       await signInWithCode(email, otp);
       message.textContent = '';
       await refreshAuth();
-      refreshTvStatus();
+      checkIns.refreshTvStatus();
     } catch (error) {
       message.textContent = error.message || 'That code did not work.';
     }
@@ -4023,13 +4013,7 @@ async function init() {
   seedUndo();
   markDirty();
   offerUnsaved();
-  refreshTvStatus();
-  setInterval(refreshTvStatus, 60000);
-  const editingPulse = async () => {
-    try { await storage.touchEditing(); } catch { /* a missed heartbeat only slows the screens */ }
-  };
-  setTimeout(editingPulse, 4000);
-  setInterval(editingPulse, 60000);
+  checkIns.start();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
   window.__ready = true;
 }
