@@ -33,11 +33,17 @@ jobs:
       - name: Read Google Photos albums
         id: albums
         run: node scripts/fetch-albums.mjs
+      - name: Stage public files
+        run: |
+          mkdir _site
+          for entry in index.html editor.html live.html sw.js config.json css js assets media vendor albums; do
+            if [[ -e "$entry" ]]; then cp -R "$entry" _site/; fi
+          done
       - name: Upload site
         if: github.event_name != 'schedule' || steps.albums.outputs.changed == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: _site
       - name: Wait for the Pages artifact
         if: github.event_name != 'schedule' || steps.albums.outputs.changed == 'true'
         run: sleep 20

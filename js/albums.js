@@ -66,6 +66,7 @@ export function albumLinksInBoard(config) {
   const links = new Set();
   for (const tv of config?.tvs || []) {
     for (const screen of tv.screens || []) {
+      if (screen.draft) continue;
       for (const widget of screen.widgets || []) {
         const link = cleanAlbumLink(widget?.settings?.albumLink);
         if (widget?.type === 'photos' && link) links.add(link);

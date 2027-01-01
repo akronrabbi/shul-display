@@ -1,6 +1,5 @@
 -- "Last seen" for each television. Run this once in the Neon SQL editor.
--- A television (anonymous role) can only call tv_ping, which records its own
--- id and a few harmless details. Only signed-in editors can read the table.
+-- Anonymous televisions cannot call tv_ping.
 
 CREATE TABLE IF NOT EXISTS public.tv_status (
   tv_id text PRIMARY KEY CHECK (char_length(tv_id) BETWEEN 1 AND 40),
@@ -42,5 +41,5 @@ CREATE POLICY tv_status_editor_read ON public.tv_status
   FOR SELECT TO authenticated
   USING ((SELECT private.editor_email()) IS NOT NULL);
 
-REVOKE ALL ON FUNCTION public.tv_ping(text, jsonb) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.tv_ping(text, jsonb) TO anonymous, authenticated;
+REVOKE ALL ON FUNCTION public.tv_ping(text, jsonb) FROM PUBLIC, anonymous;
+GRANT EXECUTE ON FUNCTION public.tv_ping(text, jsonb) TO authenticated;

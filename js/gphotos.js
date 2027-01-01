@@ -19,29 +19,22 @@ let gisPromise = null;
 let accessToken = '';
 let tokenExpires = 0;
 let accountEmail = '';
+let connectionVersion = 0;
 
-// Remembered on this computer: the account that was connected (until "Use a
-// different Google account"), and Google's one-hour pass while it lasts.
-// Google gives a website without its own server a pass for one hour only, so
-// after that a click renews it quietly, without choosing an account again.
+// Only the account hint persists across page loads.
 const ACCOUNT_KEY = 'shul-gphotos-account';
 const PASS_KEY = 'shul-gphotos-pass';
 
 function remember() {
   try {
     if (accountEmail) localStorage.setItem(ACCOUNT_KEY, accountEmail);
-    if (accessToken) localStorage.setItem(PASS_KEY, JSON.stringify({ token: accessToken, expires: tokenExpires, email: accountEmail }));
   } catch { /* private mode */ }
 }
 
 function restore() {
   try {
     accountEmail = localStorage.getItem(ACCOUNT_KEY) || '';
-    const pass = JSON.parse(localStorage.getItem(PASS_KEY) || 'null');
-    if (pass?.token && Number(pass.expires) > Date.now() + 60000 && (!accountEmail || pass.email === accountEmail)) {
-      accessToken = pass.token;
-      tokenExpires = Number(pass.expires);
-    }
+    localStorage.removeItem(PASS_KEY);
   } catch { /* ignore */ }
 }
 restore();
@@ -55,25 +48,30 @@ export function photosRemembered() {
   return Boolean(accountEmail);
 }
 
-export function disconnectPhotos() {
-  const token = accessToken;
+export function clearGooglePhotosToken() {
   accessToken = '';
   tokenExpires = 0;
+  try { localStorage.removeItem(PASS_KEY); } catch { /* private mode */ }
+}
+
+export function disconnectGooglePhotos() {
+  const token = accessToken;
+  connectionVersion++;
+  clearGooglePhotosToken();
   accountEmail = '';
   try {
     localStorage.removeItem(ACCOUNT_KEY);
-    localStorage.removeItem(PASS_KEY);
   } catch { /* ignore */ }
   try { if (token) globalThis.google?.accounts?.oauth2?.revoke?.(token, () => {}); } catch { /* already gone */ }
 }
 
-async function readAccount() {
+async function readAccount(token) {
   try {
     const response = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
-      headers: { Authorization: `Bearer ${accessToken}` },
+      headers: { Authorization: `Bearer ${token}` },
     });
     const body = await response.json().catch(() => ({}));
-    if (body.email) accountEmail = String(body.email);
+    if (token === accessToken && body.email) accountEmail = String(body.email);
   } catch { /* keep the remembered one */ }
 }
 
@@ -106,6 +104,7 @@ export async function connectPhotos(clientId, { chooseAccount = false } = {}) {
   if (!/\.apps\.googleusercontent\.com$/.test(id)) {
     throw new Error('Paste the Google client ID first. It ends in .apps.googleusercontent.com.');
   }
+  const version = ++connectionVersion;
   await loadGis();
   return new Promise((resolve, reject) => {
     const quiet = !chooseAccount && accountEmail;
@@ -115,13 +114,17 @@ export async function connectPhotos(clientId, { chooseAccount = false } = {}) {
       // With a remembered account, Google renews the pass without asking again.
       ...(quiet ? { hint: accountEmail, login_hint: accountEmail } : {}),
       callback: async (response) => {
+        if (version !== connectionVersion) {
+          reject(new Error('The Google connection was cancelled.'));
+          return;
+        }
         if (response?.error || !response?.access_token) {
           reject(new Error(explain(response?.error_description || response?.error || 'Google did not allow access.')));
           return;
         }
         accessToken = response.access_token;
         tokenExpires = Date.now() + (Number(response.expires_in) || 3600) * 1000;
-        await readAccount();
+        await readAccount(accessToken);
         remember();
         resolve(accountEmail);
       },
@@ -155,9 +158,7 @@ async function call(path, options = {}) {
   if (response.status === 204) return {};
   const body = await response.json().catch(() => ({}));
   if (response.status === 401) {
-    accessToken = '';
-    tokenExpires = 0;
-    try { localStorage.removeItem(PASS_KEY); } catch { /* ignore */ }
+    clearGooglePhotosToken();
     throw new Error('Google asked to confirm the connection again. Press the button once more.');
   }
   if (!response.ok) throw new Error(explain(body?.error?.message || `Google Photos answered ${response.status}.`));
